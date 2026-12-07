@@ -2,7 +2,7 @@
 
 
 def flatten(pts, tol):
-    """自适应细分成折线"""
+    """用显式区间栈自适应细分成折线"""
     raise NotImplementedError
 
 
@@ -13,4 +13,9 @@ def length(pts, tol):
 
 def point_at(pts, t):
     """按参数取点"""
+    raise NotImplementedError
+
+
+def stack_depth():
+    """最近一次细分的区间栈峰值"""
     raise NotImplementedError

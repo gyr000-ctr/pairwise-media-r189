@@ -1,3 +1,3 @@
-from .core import accumulate, peak, normalize
+from .core import accumulate, peak, normalize, cell_updates
 
-__all__ = ["accumulate", "peak", "normalize"]
+__all__ = ["accumulate", "peak", "normalize", "cell_updates"]

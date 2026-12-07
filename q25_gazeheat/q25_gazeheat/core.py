@@ -2,7 +2,7 @@
 
 
 def accumulate(points, cols, rows, sigma):
-    """注视点累加成高斯网格"""
+    """可分离行/列核累加成网格"""
     raise NotImplementedError
 
 
@@ -13,4 +13,9 @@ def peak(grid):
 
 def normalize(grid):
     """归一化到总和为一"""
+    raise NotImplementedError
+
+
+def cell_updates():
+    """最近一次累加的行列更新次数"""
     raise NotImplementedError
