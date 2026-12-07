@@ -9,7 +9,7 @@ class FrameSched:
         raise NotImplementedError
 
     def add(self, name, deadline, cost):
-        """加入任务"""
+        """加入任务（名字唯一）"""
         raise NotImplementedError
 
     def step(self):

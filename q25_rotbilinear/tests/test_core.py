@@ -6,20 +6,50 @@ import pytest
 import q25_rotbilinear as pkg
 
 
-def bad(fn):
+def etype(fn):
     try:
         fn()
-    except ValueError:
-        return True
-    return False
-
-
-def close_lists(a, b, eps=1e-9):
-    return len(a) == len(b) and all(abs(x - y) <= eps for x, y in zip(a, b))
+    except BaseException as e:
+        return type(e)
+    return None
 
 
 def rot90(img, n):
     return [img[c * n + (n - 1 - r)] for r in range(n) for c in range(n)]
+
+
+def affine(w, h):
+    return [3.0 * float(i % w) + 5.0 * float(i // w) + 2.0 for i in range(w * h)]
+
+
+def lin_stats(w, h, angle):
+    img = affine(w, h)
+    out = pkg.rotate(img, w, h, angle, "zero")
+    cx = (w - 1) / 2.0
+    cy = (h - 1) / 2.0
+    rad = math.radians(angle)
+    cs = math.cos(rad)
+    sn = math.sin(rad)
+    n = 0
+    worst = 0.0
+    for y in range(h):
+        for x in range(w):
+            dx = x - cx
+            dy = y - cy
+            sx = cx + dx * cs - dy * sn
+            sy = cy + dx * sn + dy * cs
+            if 0.5 <= sx <= w - 1.5 and 0.5 <= sy <= h - 1.5:
+                n += 1
+                d = abs(out[y * w + x] - (3.0 * sx + 5.0 * sy + 2.0))
+                if d > worst:
+                    worst = d
+    return n, worst
+
+
+def within(img, out):
+    lo = min(img)
+    hi = max(img)
+    return all(lo - 1e-12 <= v <= hi + 1e-12 for v in out)
 
 
 A4 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]
@@ -29,21 +59,21 @@ QUAD = [1.0, 2.0, 3.0, 4.0]
 
 
 CASES = [
-    ("0 度逐位恒等", lambda: pkg.rotate(A4, 4, 4, 0, "zero") == A4),
-    ("90 度等于转置反行", lambda: close_lists(pkg.rotate(A4, 4, 4, 90, "zero"), rot90(A4, 4))),
-    ("180 度等于两次 90 度", lambda: close_lists(pkg.rotate(A4, 4, 4, 180, "zero"), rot90(rot90(A4, 4), 4))),
-    ("360 度整周恒等", lambda: close_lists(pkg.rotate(A4, 4, 4, 360, "zero"), A4)),
-    ("2×2 图 180 度反转", lambda: close_lists(pkg.rotate(QUAD, 2, 2, 180, "zero"), [4.0, 3.0, 2.0, 1.0])),
+    ("0 度逐位恒等", lambda: pkg.rotate(A4, 4, 4, 0, "zero") == A4 and pkg.rotate([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3, 2, 0, "zero") == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] and pkg.rotate([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3, 2, 360, "zero") == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+    ("90 度逐位置换", lambda: pkg.rotate(A4, 4, 4, 90, "zero") == rot90(A4, 4)),
+    ("180 与 270 逐位置换", lambda: pkg.rotate(A4, 4, 4, 180, "zero") == rot90(rot90(A4, 4), 4) and pkg.rotate(A4, 4, 4, 270, "zero") == rot90(rot90(rot90(A4, 4), 4), 4)),
+    ("负角与超周角", lambda: pkg.rotate(A4, 4, 4, -90, "zero") == pkg.rotate(A4, 4, 4, 270, "zero") and pkg.rotate(A4, 4, 4, 450, "zero") == pkg.rotate(A4, 4, 4, 90, "zero") and pkg.rotate(A4, 4, 4, -180, "zero") == pkg.rotate(A4, 4, 4, 180, "zero")),
+    ("整周逐位恒等", lambda: pkg.rotate(A4, 4, 4, 360, "zero") == A4 and pkg.rotate(A4, 4, 4, 720, "zero") == A4 and pkg.rotate(A4, 4, 4, -360, "zero") == A4),
+    ("2×2 图逐位置换", lambda: pkg.rotate(QUAD, 2, 2, 180, "zero") == [4.0, 3.0, 2.0, 1.0] and pkg.rotate(QUAD, 2, 2, 90, "zero") == rot90(QUAD, 2)),
     ("输出尺寸不变", lambda: len(pkg.rotate([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3, 2, 33, "zero")) == 6),
-    ("zero 模式角外归零", lambda: pkg.rotate(ONES2, 2, 2, 45, "zero")[0] == 0.0),
-    ("clamp 模式角外钳制", lambda: close_lists(pkg.rotate(ONES2, 2, 2, 45, "clamp"), ONES2)),
-    ("两模式结果不同", lambda: pkg.rotate(RAMP4, 4, 4, 20, "zero") != pkg.rotate(RAMP4, 4, 4, 20, "clamp")),
-    ("常数图旋转不变", lambda: close_lists(pkg.rotate([7.0] * 16, 4, 4, 37, "clamp"), [7.0] * 16)),
-    ("逆角度基本值", lambda: pkg.inverse_of(90) == -90 and pkg.inverse_of(-90) == 90 and pkg.inverse_of(0) == 0),
-    ("逆角度归一化", lambda: abs(pkg.inverse_of(400) + 40.0) <= 1e-9 and abs(pkg.inverse_of(180) - 180.0) <= 1e-9),
-    ("逆角度成对抵消", lambda: abs(pkg.inverse_of(37.5) + 37.5) <= 1e-9 and abs((123.5 + pkg.inverse_of(123.5)) % 360.0) <= 1e-9),
-    ("非法 mode 与非正尺寸可区分", lambda: bad(lambda: pkg.rotate(A4, 4, 4, 10, "wrap")) and bad(lambda: pkg.rotate(A4, 0, 4, 10, "zero")) and bad(lambda: pkg.rotate(A4, 4, -1, 10, "clamp"))),
-    ("非法像素与长度不符可区分", lambda: bad(lambda: pkg.rotate([1.0, 2.0, 3.0], 4, 4, 10, "zero")) and bad(lambda: pkg.rotate([1.0, 2.0, float("nan")] + RAMP4[3:], 4, 4, 10, "zero")) and bad(lambda: pkg.rotate(A4, 4, 4, float("inf"), "zero"))),]
+    ("zero 归零与 clamp 常数", lambda: pkg.rotate(ONES2, 2, 2, 45, "zero")[0] == 0.0 and pkg.rotate([7.0] * 16, 4, 4, 37, "clamp") == [7.0] * 16),
+    ("clamp 输出为凸组合", lambda: within(RAMP4, pkg.rotate(RAMP4, 4, 4, 20, "clamp")) and within(A4, pkg.rotate(A4, 4, 4, 71, "clamp")) and within(ONES2, pkg.rotate(ONES2, 2, 2, 45, "clamp"))),
+    ("仿射图内点精确复现", lambda: lin_stats(6, 6, 20)[0] >= 12 and lin_stats(6, 6, 20)[1] <= 1e-12 and lin_stats(7, 5, 33)[1] <= 1e-12),
+    ("整倍角两模式一致", lambda: pkg.rotate(RAMP4, 4, 4, 20, "zero") != pkg.rotate(RAMP4, 4, 4, 20, "clamp") and pkg.rotate(A4, 4, 4, 90, "zero") == pkg.rotate(A4, 4, 4, 90, "clamp")),
+    ("逆角度精确值", lambda: pkg.inverse_of(90) == -90.0 and pkg.inverse_of(-90) == 90.0 and pkg.inverse_of(0) == 0.0 and pkg.inverse_of(180) == 180.0 and pkg.inverse_of(360) == 0.0 and math.copysign(1.0, pkg.inverse_of(360)) == 1.0),
+    ("逆角度归一与逐位抵消", lambda: pkg.inverse_of(37.5) == -37.5 and pkg.inverse_of(400) == -40.0 and pkg.inverse_of(-400) == 40.0 and all(-180.0 < pkg.inverse_of(a) <= 180.0 for a in (37.5, 180.0, -180.0, 400.0, -400.0, 179.9))),
+    ("类型错误可区分", lambda: etype(lambda: pkg.rotate(A4, 4.0, 4, 10, "zero")) is TypeError and etype(lambda: pkg.rotate(A4, 4, 4, 10, 1)) is TypeError and etype(lambda: pkg.rotate(["1"] + A4[1:], 4, 4, 10, "zero")) is TypeError),
+    ("取值与索引错误", lambda: etype(lambda: pkg.rotate(A4, 0, 4, 10, "zero")) is ValueError and etype(lambda: pkg.rotate(A4, 4, 4, 10, "wrap")) is ValueError and etype(lambda: pkg.rotate([1.0, 2.0, 3.0], 4, 4, 10, "zero")) is IndexError and etype(lambda: pkg.rotate(A4, 4, 4, float("inf"), "zero")) is ValueError),]
 
 
 @pytest.mark.parametrize("name,check", CASES, ids=[c[0] for c in CASES])

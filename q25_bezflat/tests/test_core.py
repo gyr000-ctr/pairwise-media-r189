@@ -6,16 +6,12 @@ import pytest
 import q25_bezflat as pkg
 
 
-def bad(fn):
+def etype(fn):
     try:
         fn()
-    except ValueError:
-        return True
-    return False
-
-
-def close(a, b, eps=1e-9):
-    return len(a) == len(b) and all(abs(x - y) <= eps for x, y in zip(a, b))
+    except BaseException as e:
+        return type(e)
+    return None
 
 
 def dist(a, b):
@@ -25,6 +21,16 @@ def dist(a, b):
 def bez(pts, t):
     u = 1.0 - t
     return tuple(u * u * u * pts[0][k] + 3.0 * u * u * t * pts[1][k] + 3.0 * u * t * t * pts[2][k] + t * t * t * pts[3][k] for k in (0, 1))
+
+
+def half(pts):
+    a = ((pts[0][0] + pts[1][0]) / 2.0, (pts[0][1] + pts[1][1]) / 2.0)
+    b = ((pts[1][0] + pts[2][0]) / 2.0, (pts[1][1] + pts[2][1]) / 2.0)
+    c = ((pts[2][0] + pts[3][0]) / 2.0, (pts[2][1] + pts[3][1]) / 2.0)
+    d = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+    e = ((b[0] + c[0]) / 2.0, (b[1] + c[1]) / 2.0)
+    f = ((d[0] + e[0]) / 2.0, (d[1] + e[1]) / 2.0)
+    return [pts[0], a, d, f]
 
 
 def seg_dist(p, a, b):
@@ -40,7 +46,7 @@ def seg_dist(p, a, b):
     return dist(p, (ax + t * dx, ay + t * dy))
 
 
-def dev(pts, poly, n=121):
+def dev(pts, poly, n=240):
     worst = 0.0
     for i in range(n + 1):
         p = bez(pts, i / float(n))
@@ -48,6 +54,13 @@ def dev(pts, poly, n=121):
         if d > worst:
             worst = d
     return worst
+
+
+def poly_len(poly):
+    total = 0.0
+    for i in range(len(poly) - 1):
+        total += math.hypot(poly[i + 1][0] - poly[i][0], poly[i + 1][1] - poly[i][1])
+    return total
 
 
 def dense_len(pts, n=2000):
@@ -60,21 +73,21 @@ LINE = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0)]
 
 
 CASES = [
-    ("端点精确", lambda: pkg.flatten(C, 0.01)[0] == (0.0, 0.0) and pkg.flatten(C, 0.01)[-1] == (3.0, 1.0)),
-    ("直线不细分", lambda: pkg.flatten(LINE, 0.01) == [(0.0, 0.0), (3.0, 0.0)]),
-    ("偏差不超容差一", lambda: dev(C, pkg.flatten(C, 0.05)) <= 0.05 + 1e-12),
-    ("偏差不超容差二", lambda: dev(C, pkg.flatten(C, 0.005)) <= 0.005 + 1e-12),
-    ("容差越小点越多", lambda: len(pkg.flatten(C, 0.001)) > len(pkg.flatten(C, 0.05))),
-    ("直线长度精确", lambda: abs(pkg.length(LINE, 0.01) - 3.0) <= 1e-9),
-    ("长度不小于弦长", lambda: pkg.length(C, 0.01) >= dist(C[0], C[3]) - 1e-9),
-    ("长度随容差收敛", lambda: abs(pkg.length(C, 1e-4) - pkg.length(C, 1e-6)) <= 1e-3),
-    ("长度与密采样一致", lambda: abs(pkg.length(C, 1e-5) - dense_len(C)) <= 1e-3),
-    ("参数取端点", lambda: pkg.point_at(C, 0.0) == (0.0, 0.0) and pkg.point_at(C, 1.0) == (3.0, 1.0)),
-    ("参数与伯恩斯坦一致", lambda: close(pkg.point_at(C, 0.25), bez(C, 0.25))),
-    ("对称曲线中点", lambda: close(pkg.point_at(SYM, 0.5), (2.0, 1.5))),
-    ("退化曲线", lambda: pkg.flatten([(2.0, 2.0), (2.0, 2.0), (2.0, 2.0), (2.0, 2.0)], 0.01) == [(2.0, 2.0), (2.0, 2.0)] and pkg.length([(2.0, 2.0), (2.0, 2.0), (2.0, 2.0), (2.0, 2.0)], 0.01) == 0.0),
-    ("容差非正报错", lambda: bad(lambda: pkg.flatten(C, 0.0)) and bad(lambda: pkg.flatten(C, -0.5)) and bad(lambda: pkg.length(C, 0.0))),
-    ("非法控制点与非法参数可区分", lambda: bad(lambda: pkg.flatten([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)], 0.1)) and bad(lambda: pkg.flatten([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, float("nan"))], 0.1)) and bad(lambda: pkg.point_at(C, 1.5)) and bad(lambda: pkg.point_at([(0.0, 0.0)], 0.5))),]
+    ("端点逐位一致", lambda: pkg.flatten(C, 0.01)[0] == (0.0, 0.0) and pkg.flatten(C, 0.01)[-1] == (3.0, 1.0)),
+    ("直线零细分且长度精确", lambda: pkg.flatten(LINE, 0.01) == [(0.0, 0.0), (3.0, 0.0)] and pkg.length(LINE, 0.01) == 3.0),
+    ("判据满足即停", lambda: pkg.flatten(SYM, 100.0) == [SYM[0], SYM[3]] and pkg.length(SYM, 100.0) == 4.0),
+    ("最小细分点数 9", lambda: len(pkg.flatten(C, 0.05)) == 9 and pkg.flatten(C, 0.05)[4] == (1.5, 0.5)),
+    ("最小细分点数 29", lambda: len(pkg.flatten(C, 0.005)) == 29 and len(pkg.flatten(C, 0.01)) == 23),
+    ("半边结果为整体前缀", lambda: pkg.flatten(half(C), 0.05) == pkg.flatten(C, 0.05)[:5] and len(pkg.flatten(half(C), 0.05)) == 5),
+    ("偏差不超容差", lambda: dev(C, pkg.flatten(C, 0.01)) <= 0.01 + 1e-12),
+    ("偏差与点数同时成立", lambda: dev(C, pkg.flatten(C, 0.005)) <= 0.005 + 1e-12 and len(pkg.flatten(C, 0.005)) == 29),
+    ("长度逐位等于段长和", lambda: pkg.length(C, 0.05) == poly_len(pkg.flatten(C, 0.05)) and pkg.length(C, 0.005) == poly_len(pkg.flatten(C, 0.005))),
+    ("长度与密采样一致", lambda: abs(pkg.length(C, 1e-3) - dense_len(C)) <= 1e-3),
+    ("点数随容差单调不减", lambda: len(pkg.flatten(C, 0.05)) < len(pkg.flatten(C, 0.01)) < len(pkg.flatten(C, 0.005))),
+    ("参数求值逐位", lambda: pkg.point_at(C, 0.0) == C[0] and pkg.point_at(C, 1.0) == C[3] and pkg.point_at(C, 0.5) == bez(C, 0.5) and pkg.point_at(C, 0.25) == bez(C, 0.25) and pkg.point_at(C, 0.75) == bez(C, 0.75)),
+    ("对称曲线中点", lambda: pkg.point_at(SYM, 0.5) == (2.0, 1.5)),
+    ("退化曲线", lambda: pkg.flatten([(2.0, 2.0)] * 4, 1e-6) == [(2.0, 2.0), (2.0, 2.0)] and pkg.length([(2.0, 2.0)] * 4, 1e-6) == 0.0),
+    ("三类异常可区分", lambda: etype(lambda: pkg.flatten(C, "0.1")) is TypeError and etype(lambda: pkg.flatten([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, float("nan"))], 0.1)) is ValueError and etype(lambda: pkg.flatten([(0.0,), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0)], 0.1)) is IndexError and etype(lambda: pkg.point_at(C, 1.5)) is ValueError and etype(lambda: pkg.flatten([(0.0, 0.0)], 0.1)) is ValueError),]
 
 
 @pytest.mark.parametrize("name,check", CASES, ids=[c[0] for c in CASES])
